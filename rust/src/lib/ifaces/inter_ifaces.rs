@@ -1424,10 +1424,11 @@ fn warn_ovs_local_port_not_added(br_name: &str, reason: &str) {
 
 // An OVS bridge and its local port share the same name. `bridge` is not a
 // property of OVS interfaces, so an untyped interface holding it can only
-// refer to the OVS bridge. An untyped interface only setting the state also
-// refers to the bridge when the other match is its local port, as it did
-// before the local port was added automatically. Neither applies when the
-// bridge is already in the desired state.
+// refer to the OVS bridge. Otherwise, the interface is ambiguous when the other
+// match is the local port of the bridge. Before the local port was added
+// automatically, an untyped interface with the bridge name often matched only
+// the bridge, so resolve it to the bridge for backward compatibility. Neither
+// applies when the bridge is already in the desired state.
 fn find_ovs_bridge_for_untyped_iface<'a>(
     iface_name: &str,
     candidates: &'a [serde_json::Value],
@@ -1459,15 +1460,20 @@ fn find_ovs_bridge_for_untyped_iface<'a>(
     if br_candidate.get("bridge").is_some() {
         return Some(br_candidate);
     }
-    let is_state_only = br_candidate.as_object().is_some_and(|o| {
-        o.keys()
-            .all(|k| matches!(k.as_str(), "name" | "type" | "state"))
-    });
     let has_local_port = cur_ifaces
         .get_iface(iface_name, InterfaceType::OvsBridge)
         .and_then(|i| i.ports())
         .is_some_and(|ports| ports.contains(&iface_name));
-    (is_state_only && has_local_port).then_some(br_candidate)
+    if !has_local_port {
+        return None;
+    }
+    log::warn!(
+        "Interface {iface_name} without type matches both the OVS bridge and \
+         its local port. Applying it to the OVS bridge for backward \
+         compatibility. Please specify the type: ovs-bridge for the bridge or \
+         ovs-interface for the local port"
+    );
+    Some(br_candidate)
 }
 
 // Special cases:
