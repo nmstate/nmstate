@@ -1,4 +1,15 @@
 # Changelog
+## [2.2.64] - 2026-12-02
+### Breaking changes
+ - N/A
+
+### New features
+ - Expose VLAN filtering on Linux bridges. (230a9c3f)
+
+### Bug fixes
+ - ovs: apply the local port along with its bridge. (1e5a8251)
+ - ifaces: extend resolution of untyped OVS bridges. (ea78c7cb)
+
 ## [2.2.63] - 2026-11-18
 ### Breaking changes
  - apply: deprecate override iface option. (7e698d62)
