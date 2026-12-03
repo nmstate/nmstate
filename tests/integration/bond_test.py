@@ -1461,12 +1461,12 @@ def test_attach_mac_based_iface_to_bond_port(eth1_up, eth2_up, cleanup_bond0):
            type: ethernet
            state: up
            identifier: mac-address
-           mac-address: {eth1_mac}
+           mac-address: "{eth1_mac}"
          - name: port2
            type: ethernet
            state: up
            identifier: mac-address
-           mac-address: {eth2_mac}
+           mac-address: "{eth2_mac}"
          - name: bond0
            type: bond
            state: up
@@ -1499,7 +1499,7 @@ def bond0_with_eth1_ref_by_mac(eth1_up):
            type: ethernet
            state: up
            identifier: mac-address
-           mac-address: {eth1_mac}
+           mac-address: "{eth1_mac}"
          - name: bond0
            type: bond
            state: up
@@ -1534,7 +1534,7 @@ def test_reapply_bond_port_ref_by_mac(bond0_with_eth1_ref_by_mac):
            type: ethernet
            state: up
            identifier: mac-address
-           mac-address: {eth1_mac}""",
+           mac-address: '{eth1_mac}'""",
         Loader=yaml.SafeLoader,
     )
     libnmstate.apply(state)
@@ -1687,7 +1687,7 @@ def test_delete_bond_with_mac_restriction(bond99_with_mac_restriction):
          - name: {BOND99}
            type: bond
            state: absent
-           mac-address: {bond99_mac}
+           mac-address: "{bond99_mac}"
            identifier: name
            bond:
              mode: active_backup

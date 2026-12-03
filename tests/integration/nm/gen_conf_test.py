@@ -320,11 +320,11 @@ def test_gen_conf_bond_port_ref_by_mac(eth1_eth2_up_with_no_config):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: port2
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: bond0
           type: bond
           state: up
@@ -363,11 +363,11 @@ def test_gen_conf_linux_bridge_port_ref_by_mac(eth1_eth2_up_with_no_config):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: port2
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: br0
           type: linux-bridge
           state: up
@@ -404,11 +404,11 @@ def test_gen_conf_vrf_port_ref_by_mac(eth1_eth2_up_with_no_config):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: port2
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: vrf0
           type: vrf
           state: up
@@ -446,7 +446,7 @@ def test_gen_conf_route_next_hop_iface_ref_by_mac(eth1_eth2_up_with_no_config):
           - name: port1
             type: ethernet
             state: up
-            mac-address: {}
+            mac-address: "{}"
             identifier: mac-address
             ipv4:
               enabled: true
@@ -557,11 +557,11 @@ def test_gen_conf_ovs_bridge_port_ref_by_mac(eth1_eth2_up_with_no_config):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: port2
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: br0
           type: ovs-bridge
           state: up
@@ -597,7 +597,7 @@ def test_gen_conf_vlan_parent_ref_by_mac(eth1_eth2_up_with_no_config):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {port1_mac}
+          mac-address: "{port1_mac}"
         - name: vlan100
           type: vlan
           state: up
@@ -630,7 +630,7 @@ def test_gen_conf_vxlan_parent_ref_by_mac(eth1_eth2_up_with_no_config):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {port1_mac}
+          mac-address: "{port1_mac}"
         - name: vxlan100
           type: vxlan
           state: up
@@ -663,7 +663,7 @@ def test_gen_conf_macvlan_parent_ref_by_mac(eth1_eth2_up_with_no_config):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {port1_mac}
+          mac-address: "{port1_mac}"
         - name: macvlan100
           type: mac-vlan
           state: up
@@ -698,7 +698,7 @@ def test_gen_conf_macvtap_parent_ref_by_mac(eth1_eth2_up_with_no_config):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {port1_mac}
+          mac-address: "{port1_mac}"
         - name: macvtap100
           type: mac-vtap
           state: up
@@ -733,7 +733,7 @@ def test_gen_conf_macsec_parent_ref_by_mac(eth1_eth2_up_with_no_config):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {port1_mac}
+          mac-address: "{port1_mac}"
         - name: macsec100
           type: macsec
           state: up

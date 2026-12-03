@@ -82,11 +82,11 @@ def test_bond_port_ref_by_mac(eth1_up, eth2_up, clean_up):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: port2
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: bond0
           type: bond
           state: up
@@ -127,11 +127,11 @@ def test_bond_port_conf_ref_by_mac(eth1_up, eth2_up, clean_up):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: port2
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: bond0
           type: bond
           state: up
@@ -172,11 +172,11 @@ def test_linux_bridge_port_ref_by_mac(eth1_up, eth2_up, clean_up):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: port2
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: br0
           type: linux-bridge
           state: up
@@ -219,11 +219,11 @@ def test_ovs_bridge_port_ref_by_mac(eth1_up, eth2_up, clean_up):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: port2
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: ovs-br0
           type: ovs-bridge
           state: up
@@ -262,11 +262,11 @@ def test_vrf_port_ref_by_mac(eth1_up, eth2_up, clean_up):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: port2
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: vrf0
           type: vrf
           state: up
@@ -345,13 +345,13 @@ def test_referring_to_duplicate_profile_names(eth1_up, eth2_up):
           type: dummy
           state: up
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: eth2
           profile-name: port1
           type: dummy
           state: up
           identifier: mac-address
-          mac-address: {}""".format(
+          mac-address: '{}'""".format(
             port1_mac, port2_mac
         )
     )
@@ -372,13 +372,13 @@ def test_can_have_multiple_iface_holding_same_profile_name(eth1_up, eth2_up):
           type: ethernet
           state: up
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: eth2
           profile-name: port1
           type: ethernet
           state: up
           identifier: mac-address
-          mac-address: {}""".format(
+          mac-address: '{}'""".format(
             eth1_mac, eth2_mac
         )
     )
@@ -403,7 +403,7 @@ def test_vlan_parent_ref_by_mac(eth1_up, clean_up):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: vlan0
           type: vlan
           state: up
@@ -439,7 +439,7 @@ def test_vxlan_parent_ref_by_mac(eth1_up, clean_up):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: vxlan0
           type: vxlan
           state: up
@@ -475,7 +475,7 @@ def test_macvlan_parent_ref_by_mac(eth1_up, clean_up):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: mac0
           type: mac-vlan
           state: up
@@ -511,7 +511,7 @@ def test_macvtap_parent_ref_by_mac(eth1_up, clean_up):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: mtap0
           type: mac-vtap
           state: up
@@ -547,7 +547,7 @@ def test_macsec_parent_ref_by_mac(eth1_up, clean_up):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {}
+          mac-address: "{}"
         - name: macsec0
           type: macsec
           state: up
@@ -597,7 +597,7 @@ def test_description_on_down_interface_ref_by_mac(eth1_up):
         - name: port1
           type: ethernet
           identifier: mac-address
-          mac-address: {port1_mac}
+          mac-address: "{port1_mac}"
           description: port1
           state: down
         """
@@ -612,7 +612,7 @@ def test_description_on_down_interface_ref_by_mac(eth1_up):
           type: ethernet
           state: up
           identifier: mac-address
-          mac-address: {port1_mac}
+          mac-address: "{port1_mac}"
           description: port1
           state: down
           profile-name: port1
