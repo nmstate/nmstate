@@ -339,7 +339,7 @@ def port1_ref_by_mac_with_static_route(eth1_up):
             type: ethernet
             state: up
             mtu: 1500
-            mac-address: {port1_mac}
+            mac-address: "{port1_mac}"
             identifier: mac-address
             ipv4:
               address:

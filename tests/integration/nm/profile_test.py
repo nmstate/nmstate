@@ -740,7 +740,7 @@ def test_remove_non_exist_down_mac_ref_profile(non_exist_down_mac_ref_eth):
                 type: ethernet
                 state: absent
                 identifier: mac-address
-                mac-address: {non_exist_mac_address}
+                mac-address: "{non_exist_mac_address}"
                 description: port1
             """
         )
@@ -779,7 +779,7 @@ def test_remove_non_exist_down_profile_with_both_mac_and_name(
                 type: ethernet
                 state: absent
                 identifier: mac-address
-                mac-address: {non_exist_mac_address}
+                mac-address: "{non_exist_mac_address}"
                 description: port1
             """
         )
