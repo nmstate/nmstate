@@ -112,6 +112,9 @@ def learn_vf_names(pf_name, count):
     write_sriov_numvfs(pf_name, count)
 
     _wait_for_vfs(pf_name, count, 5.0, 1.0)
+    # The netdev shows up with a temporary kernel name (e.g. eth0) and udev
+    # renames it shortly after, wait for that to avoid learning such names.
+    exec_cmd(["udevadm", "settle", "--timeout=30"], check=True)
 
     vf_names = get_sriov_vf_names(pf_name)
 
