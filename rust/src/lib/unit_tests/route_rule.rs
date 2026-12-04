@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
-
+/*
 use crate::{
     MergedRouteRules, RouteRuleEntry, RouteRules,
+    unit_tests::testlib::gen_test_rule_entries,
+};
+*/
+
+use crate::{
+    MergedRouteRules, RouteRuleEntry, RouteRules, nispor::get_route_rules,
     unit_tests::testlib::gen_test_rule_entries,
 };
 
@@ -435,4 +441,46 @@ fn test_route_rule_auto_priority_some_existing_and_some_new() {
         Some("192.168.2.32/32".to_string())
     );
     assert_eq!(rules[2].priority, Some(30003));
+}
+
+fn gen_np_rule(
+    ip_from: &str,
+    family: nispor::AddressFamily,
+    priority: u32,
+) -> nispor::RouteRule {
+    let mut np_rule = nispor::RouteRule::default();
+    np_rule.action = nispor::RuleAction::Table;
+    np_rule.address_family = family;
+    np_rule.src = Some(ip_from.to_string());
+    np_rule.table = Some(254);
+    np_rule.priority = Some(priority);
+    np_rule
+}
+
+#[test]
+fn test_route_rule_from_nispor_is_sorted() {
+    let np_rules = vec![
+        gen_np_rule("192.0.2.0/24", nispor::AddressFamily::Ipv4, 200),
+        gen_np_rule("192.0.2.0/24", nispor::AddressFamily::Ipv4, 100),
+        gen_np_rule("2001:db8::/64", nispor::AddressFamily::Ipv6, 300),
+    ];
+
+    let rules = get_route_rules(&np_rules, false).config.unwrap();
+
+    assert_eq!(rules.len(), 3);
+    assert_eq!(
+        rules[0].ip_from.as_ref().map(|i| i.to_string()),
+        Some("2001:db8::/64".to_string())
+    );
+    assert_eq!(rules[0].priority, Some(300));
+    assert_eq!(
+        rules[1].ip_from.as_ref().map(|i| i.to_string()),
+        Some("192.0.2.0/24".to_string())
+    );
+    assert_eq!(rules[1].priority, Some(100));
+    assert_eq!(
+        rules[2].ip_from.as_ref().map(|i| i.to_string()),
+        Some("192.0.2.0/24".to_string())
+    );
+    assert_eq!(rules[2].priority, Some(200));
 }

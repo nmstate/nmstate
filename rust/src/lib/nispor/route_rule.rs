@@ -83,6 +83,8 @@ pub(crate) fn get_route_rules(
         };
         rules.push(rule);
     }
+
+    rules.sort_unstable();
     ret.config = Some(rules);
 
     ret

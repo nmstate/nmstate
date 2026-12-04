@@ -27,6 +27,8 @@ mod vlan;
 mod vrf;
 mod vxlan;
 
+#[cfg(test)]
+pub(crate) use self::route_rule::get_route_rules;
 pub(crate) use apply::nispor_apply;
 pub(crate) use hostname::set_running_hostname;
 pub(crate) use show::nispor_retrieve;
