@@ -374,10 +374,11 @@ impl NetworkState {
                             new_cur_net_state.set_include_secrets(true);
                             new_cur_net_state.retrieve_async().await?;
                             // Do not treat a desired up OVS interface as
-                            // applied until NetworkManager has activated it
-                            // and recorded ownership in OVSDB. This runs
-                            // before the generic diff so a failed or unfinished
-                            // activation is reported directly.
+                            // applied until NetworkManager has reached
+                            // activated or ip-config and recorded ownership in
+                            // OVSDB. This runs before the generic diff so a
+                            // failed or unfinished activation is reported
+                            // directly.
                             verify_desired_ovs_nm_adoption(
                                 &merged_state.interfaces,
                             )

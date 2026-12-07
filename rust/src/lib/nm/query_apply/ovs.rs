@@ -123,10 +123,10 @@ pub(crate) fn merge_ovs_netdev_tun_iface(
 }
 
 // A desired up OVS bridge/port/interface is applied successfully only when
-// NetworkManager has activated that connection and stamped
-// `NM.connection.uuid` into the matching OVSDB row. Activation that fails or
-// stops short of that (including device state failed or deactivating) must
-// not verify.
+// NetworkManager has brought that device to activated or ip-config and stamped
+// `NM.connection.uuid` into the matching OVSDB row. DHCP on an OVS interface
+// can remain in ip-config. Failed, deactivating, and pre-IP states must not
+// verify.
 pub(crate) async fn verify_desired_ovs_nm_adoption(
     merged_ifaces: &MergedInterfaces,
 ) -> Result<(), NmstateError> {
@@ -334,10 +334,10 @@ fn assess_ovs_adoption(
 ) -> Result<(), NmstateError> {
     for target in targets {
         let device = find_nm_device(devices, &target.name, target.device_type);
-        let activated =
-            device.is_some_and(|dev| dev.state == NmDeviceState::Activated);
+        let operational = device
+            .is_some_and(|dev| nm_device_state_is_operational(&dev.state));
         let has_owner = target_is_nm_owned(owned, target);
-        if activated && has_owner {
+        if operational && has_owner {
             continue;
         }
         return Err(adoption_error(target, device, has_owner));
@@ -363,6 +363,7 @@ fn find_nm_device<'a>(
     device_type: NmIfaceType,
 ) -> Option<&'a NmDevice> {
     let mut fallback = None;
+    let mut operational = None;
     for dev in devices
         .iter()
         .filter(|dev| dev.name == name && device_type_matches(dev, device_type))
@@ -370,11 +371,26 @@ fn find_nm_device<'a>(
         if dev.state == NmDeviceState::Activated {
             return Some(dev);
         }
+        if nm_device_state_is_operational(&dev.state) && operational.is_none() {
+            operational = Some(dev);
+        }
         if fallback.is_none() {
             fallback = Some(dev);
         }
     }
-    fallback
+    operational.or(fallback)
+}
+
+// ip-config is operational: OVS interfaces with DHCP stay there until a lease
+// arrives, and that must not fail an apply once NM owns the OVSDB row.
+fn nm_device_state_is_operational(state: &NmDeviceState) -> bool {
+    matches!(
+        state,
+        NmDeviceState::Activated
+            | NmDeviceState::IpConfig
+            | NmDeviceState::IpCheck
+            | NmDeviceState::Secondaries
+    )
 }
 
 fn device_type_matches(dev: &NmDevice, expected: NmIfaceType) -> bool {
@@ -394,12 +410,15 @@ fn adoption_error(
         OvsAdoptionRole::Interface => ("interface", "Interface"),
     };
     let device_desc = match device {
-        Some(dev) if dev.state == NmDeviceState::Activated => {
-            "NetworkManager device is activated".to_string()
+        Some(dev) if nm_device_state_is_operational(&dev.state) => {
+            format!(
+                "NetworkManager device state is '{}'",
+                nm_device_state_name(&dev.state)
+            )
         }
         Some(dev) => format!(
             "NetworkManager device state is '{}' (reason {:?}), expected \
-             'activated'",
+             'activated' or 'ip-config'",
             nm_device_state_name(&dev.state),
             dev.state_reason
         ),
@@ -547,12 +566,49 @@ mod tests {
             &[device(
                 "repro-br",
                 NmIfaceType::OvsBridge,
-                NmDeviceState::IpConfig,
+                NmDeviceState::Prepare,
             )],
             &owned_rows("repro-br"),
         )
         .unwrap_err();
-        assert!(err.msg().contains("ip-config"), "{}", err.msg());
+        assert!(err.msg().contains("prepare"), "{}", err.msg());
+    }
+
+    #[test]
+    fn ip_config_with_ownership_is_adopted() {
+        assess_ovs_adoption(
+            &[target(
+                "br-ex",
+                OvsAdoptionRole::Interface,
+                NmIfaceType::OvsIface,
+            )],
+            &[device(
+                "br-ex",
+                NmIfaceType::OvsIface,
+                NmDeviceState::IpConfig,
+            )],
+            &owned_rows("br-ex"),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn ip_config_without_ownership_is_rejected() {
+        let err = assess_ovs_adoption(
+            &[target(
+                "br-ex",
+                OvsAdoptionRole::Interface,
+                NmIfaceType::OvsIface,
+            )],
+            &[device(
+                "br-ex",
+                NmIfaceType::OvsIface,
+                NmDeviceState::IpConfig,
+            )],
+            &OvsNmOwnedNames::default(),
+        )
+        .unwrap_err();
+        assert!(err.msg().contains("missing"), "{}", err.msg());
     }
 
     #[test]

@@ -292,14 +292,17 @@ fn nm_dev_to_nm_iface(nm_dev: &NmDevice) -> Option<Interface> {
         | NmDeviceState::Deactivating => {
             base_iface.state = InterfaceState::Down
         }
-        NmDeviceState::Activated => {
+        // ip-config is up: an OVS interface with DHCP can stay there until
+        // a lease arrives, after NetworkManager already owns the OVSDB row.
+        NmDeviceState::Activated
+        | NmDeviceState::IpConfig
+        | NmDeviceState::IpCheck
+        | NmDeviceState::Secondaries => {
             base_iface.state = InterfaceState::Up;
         }
         _ => {
-            // OVS activation is incomplete until the device is activated.
-            // Prepare/config/ip-config must not satisfy a desired up state.
-            // Other interface types keep the historical mapping so an
-            // in-progress DHCP configuration can still verify as up.
+            // OVS prepare/config/need-auth are not up yet. Other interface
+            // types keep the historical mapping for those in-progress states.
             if is_ovs_nm_device(nm_dev) {
                 base_iface.state = InterfaceState::Down;
             } else {
@@ -544,9 +547,7 @@ mod tests {
             NmDeviceState::Unknown,
             NmDeviceState::Prepare,
             NmDeviceState::Config,
-            NmDeviceState::IpConfig,
-            NmDeviceState::IpCheck,
-            NmDeviceState::Secondaries,
+            NmDeviceState::NeedAuth,
         ] {
             assert_eq!(
                 iface_state(&device(
@@ -558,14 +559,26 @@ mod tests {
                 "{state:?}"
             );
         }
-        assert_eq!(
-            iface_state(&device(
-                "br0",
-                NmIfaceType::OvsIface,
-                NmDeviceState::Activated
-            )),
-            Some(InterfaceState::Up)
-        );
+    }
+
+    #[test]
+    fn ovs_ip_config_is_up() {
+        for state in [
+            NmDeviceState::IpConfig,
+            NmDeviceState::IpCheck,
+            NmDeviceState::Secondaries,
+            NmDeviceState::Activated,
+        ] {
+            assert_eq!(
+                iface_state(&device(
+                    "br0",
+                    NmIfaceType::OvsIface,
+                    state.clone()
+                )),
+                Some(InterfaceState::Up),
+                "{state:?}"
+            );
+        }
     }
 
     #[test]
