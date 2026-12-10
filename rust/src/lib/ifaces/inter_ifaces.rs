@@ -1009,7 +1009,10 @@ impl MergedInterfaces {
     }
 
     fn ensure_ovs_local_port(&mut self) -> Result<(), NmstateError> {
-        let mut to_inject: Vec<(String, Vec<String>)> = Vec::new();
+        // For each OVS bridge that is getting the local port: (the bridge name,
+        // the ports attached to the bridge via their `controller` property,
+        // whether the local port is already attached to the bridge).
+        let mut to_inject: Vec<(String, Vec<String>, bool)> = Vec::new();
         for iface in self.user_ifaces.values().filter(|i| {
             i.is_desired()
                 && i.merged.is_up()
@@ -1123,26 +1126,40 @@ impl MergedInterfaces {
                 } else {
                     Vec::new()
                 };
-            match iface
+            let is_existing_port = match iface
                 .current
                 .as_ref()
                 .map(|c| c.ports().unwrap_or_default().contains(&br_name))
             {
-                Some(true) => log::info!(
-                    "Keeping local port {br_name} of OVS bridge {br_name}, \
-                     which is missing in the desired port list"
-                ),
-                Some(false) => log::warn!(
-                    "OVS bridge {br_name} is missing the local port. Adding \
-                     it to avoid connectivity problems."
-                ),
-                None => log::info!(
-                    "Adding local port {br_name} to new OVS bridge {br_name}"
-                ),
-            }
-            to_inject.push((br_name.to_string(), ctrl_prop_ports));
+                Some(true) => {
+                    log::info!(
+                        "Keeping local port {br_name} of OVS bridge \
+                         {br_name}, which is missing in the desired port list"
+                    );
+                    true
+                }
+                Some(false) => {
+                    log::warn!(
+                        "OVS bridge {br_name} is missing the local port. \
+                         Adding it to avoid connectivity problems."
+                    );
+                    false
+                }
+                None => {
+                    log::info!(
+                        "Adding local port {br_name} to new OVS bridge \
+                         {br_name}"
+                    );
+                    false
+                }
+            };
+            to_inject.push((
+                br_name.to_string(),
+                ctrl_prop_ports,
+                is_existing_port,
+            ));
         }
-        for (br_name, ctrl_prop_ports) in to_inject {
+        for (br_name, ctrl_prop_ports, is_existing_port) in to_inject {
             if let Some(iface) = self
                 .user_ifaces
                 .get_mut(&(br_name.clone(), InterfaceType::OvsBridge))
@@ -1150,7 +1167,28 @@ impl MergedInterfaces {
                 iface.add_local_port(&ctrl_prop_ports);
                 // The generated port is a literal kernel interface name,
                 // not a profile or alternative name reference.
-                self.iface_name_search.kernel_nics.insert(br_name);
+                self.iface_name_search.kernel_nics.insert(br_name.clone());
+            }
+            // An existing local port is not attached by this apply, so
+            // `handle_changed_ports()` does not include it. Apply it along
+            // with its bridge anyway, so that its profile gets the same
+            // persistence of the bridge one. Otherwise, after a memory-only
+            // apply followed by a persistent one, the local port would be lost
+            // on reboot. OVS defines the local port as the internal interface
+            // with the bridge name. The checks above ensure that the interface
+            // with this name is an OVS internal interface already attached to
+            // the bridge.
+            if is_existing_port
+                && let Some(local_port) = self.kernel_ifaces.get_mut(&br_name)
+                && !local_port.is_changed()
+            {
+                self.insert_order
+                    .push((br_name.clone(), InterfaceType::OvsInterface));
+                local_port.apply_ctrller_change(
+                    br_name,
+                    Some(InterfaceType::OvsBridge),
+                    InterfaceState::Up,
+                )?;
             }
         }
 
@@ -1424,10 +1462,11 @@ fn warn_ovs_local_port_not_added(br_name: &str, reason: &str) {
 
 // An OVS bridge and its local port share the same name. `bridge` is not a
 // property of OVS interfaces, so an untyped interface holding it can only
-// refer to the OVS bridge. An untyped interface only setting the state also
-// refers to the bridge when the other match is its local port, as it did
-// before the local port was added automatically. Neither applies when the
-// bridge is already in the desired state.
+// refer to the OVS bridge. Otherwise, the interface is ambiguous when the other
+// match is the local port of the bridge. Before the local port was added
+// automatically, an untyped interface with the bridge name often matched only
+// the bridge, so resolve it to the bridge for backward compatibility. Neither
+// applies when the bridge is already in the desired state.
 fn find_ovs_bridge_for_untyped_iface<'a>(
     iface_name: &str,
     candidates: &'a [serde_json::Value],
@@ -1459,15 +1498,20 @@ fn find_ovs_bridge_for_untyped_iface<'a>(
     if br_candidate.get("bridge").is_some() {
         return Some(br_candidate);
     }
-    let is_state_only = br_candidate.as_object().is_some_and(|o| {
-        o.keys()
-            .all(|k| matches!(k.as_str(), "name" | "type" | "state"))
-    });
     let has_local_port = cur_ifaces
         .get_iface(iface_name, InterfaceType::OvsBridge)
         .and_then(|i| i.ports())
         .is_some_and(|ports| ports.contains(&iface_name));
-    (is_state_only && has_local_port).then_some(br_candidate)
+    if !has_local_port {
+        return None;
+    }
+    log::warn!(
+        "Interface {iface_name} without type matches both the OVS bridge and \
+         its local port. Applying it to the OVS bridge for backward \
+         compatibility. Please specify the type: ovs-bridge for the bridge or \
+         ovs-interface for the local port"
+    );
+    Some(br_candidate)
 }
 
 // Special cases:

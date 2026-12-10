@@ -223,12 +223,12 @@ def bond0_with_mac_ref_ports(eth1_up, eth2_up):
            type: ethernet
            state: up
            identifier: mac-address
-           mac-address: {eth1_mac}
+           mac-address: "{eth1_mac}"
          - name: port2
            type: ethernet
            state: up
            identifier: mac-address
-           mac-address: {eth2_mac}
+           mac-address: "{eth2_mac}"
          - name: bond0
            type: bond
            state: up

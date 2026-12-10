@@ -26,6 +26,6 @@ __all__ = [
     "validate",
 ]
 
-__version__ = "2.2.64"
+__version__ = "2.2.65"
 
 BASE_ON_RUST = True
