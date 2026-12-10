@@ -81,6 +81,18 @@ pub(crate) async fn nm_retrieve(
             log::debug!("Skipping libreswan ip_vti0 interface");
             continue;
         }
+        // OVSDB is the record of whether an OVS bridge or internal interface
+        // still exists. NetworkManager can keep a disconnected device after
+        // it has already deleted those rows, and treating that device as a
+        // down interface makes `state: absent` fail verification.
+        if is_leftover_ovs_nm_device(nm_dev, current_state) {
+            log::debug!(
+                "Skipping NetworkManager {} device '{}' with no OVSDB row",
+                nm_dev.iface_type,
+                nm_dev.name
+            );
+            continue;
+        }
 
         let mut iface = match nm_dev_to_nm_iface(nm_dev) {
             Some(i) => i,
@@ -261,6 +273,47 @@ pub(crate) fn fill_iface_by_nm_conn_data(
     }
 }
 
+fn is_ovs_nm_device(nm_dev: &NmDevice) -> bool {
+    matches!(
+        nm_dev.iface_type,
+        NmIfaceType::OvsBridge | NmIfaceType::OvsPort | NmIfaceType::OvsIface
+    )
+}
+
+// A disconnected, failed, or deactivating OVS device is only a real interface
+// when OVSDB still has the row. Activation in progress is kept so a bridge
+// that is not in OVSDB yet can still be reported as down.
+fn is_leftover_ovs_nm_device(
+    nm_dev: &NmDevice,
+    current_state: &NetworkState,
+) -> bool {
+    let iface_type = match nm_dev.iface_type {
+        NmIfaceType::OvsBridge => InterfaceType::OvsBridge,
+        NmIfaceType::OvsIface => InterfaceType::OvsInterface,
+        _ => return false,
+    };
+    if ovs_nm_device_may_exist_without_ovsdb(&nm_dev.state) {
+        return false;
+    }
+    current_state
+        .interfaces
+        .get_iface(&nm_dev.name, iface_type)
+        .is_none()
+}
+
+fn ovs_nm_device_may_exist_without_ovsdb(state: &NmDeviceState) -> bool {
+    matches!(
+        state,
+        NmDeviceState::Prepare
+            | NmDeviceState::Config
+            | NmDeviceState::NeedAuth
+            | NmDeviceState::IpConfig
+            | NmDeviceState::IpCheck
+            | NmDeviceState::Secondaries
+            | NmDeviceState::Activated
+    )
+}
+
 fn nm_dev_to_nm_iface(nm_dev: &NmDevice) -> Option<Interface> {
     let mut base_iface = BaseInterface::new();
     if nm_dev.name.is_empty() {
@@ -276,10 +329,32 @@ fn nm_dev_to_nm_iface(nm_dev: &NmDevice) -> Option<Interface> {
                 base_iface.state = InterfaceState::Ignore;
             }
         }
-        NmDeviceState::Disconnected | NmDeviceState::Unavailable => {
+        // Failed and deactivating are not "up". Mapping them to up made
+        // verification succeed while NetworkManager had already given up,
+        // including OVS bridges it never took ownership of.
+        NmDeviceState::Disconnected
+        | NmDeviceState::Unavailable
+        | NmDeviceState::Failed
+        | NmDeviceState::Deactivating => {
             base_iface.state = InterfaceState::Down
         }
-        _ => base_iface.state = InterfaceState::Up,
+        // ip-config is up: an OVS interface with DHCP can stay there until
+        // a lease arrives, after NetworkManager already owns the OVSDB row.
+        NmDeviceState::Activated
+        | NmDeviceState::IpConfig
+        | NmDeviceState::IpCheck
+        | NmDeviceState::Secondaries => {
+            base_iface.state = InterfaceState::Up;
+        }
+        _ => {
+            // OVS prepare/config/need-auth are not up yet. Other interface
+            // types keep the historical mapping for those in-progress states.
+            if is_ovs_nm_device(nm_dev) {
+                base_iface.state = InterfaceState::Down;
+            } else {
+                base_iface.state = InterfaceState::Up;
+            }
+        }
     }
     base_iface.iface_type = nm_dev_iface_type_to_nmstate(nm_dev);
     let iface = match &base_iface.iface_type {
@@ -462,4 +537,188 @@ fn get_connection_name(
         return nm_set.id.clone();
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn device(
+        name: &str,
+        iface_type: NmIfaceType,
+        state: NmDeviceState,
+    ) -> NmDevice {
+        NmDevice {
+            name: name.to_string(),
+            iface_type,
+            state,
+            real: true,
+            ..NmDevice::default()
+        }
+    }
+
+    fn iface_state(dev: &NmDevice) -> Option<InterfaceState> {
+        nm_dev_to_nm_iface(dev).map(|iface| iface.base_iface().state)
+    }
+
+    #[test]
+    fn failed_and_deactivating_devices_are_not_up() {
+        for state in [NmDeviceState::Failed, NmDeviceState::Deactivating] {
+            assert_eq!(
+                iface_state(&device(
+                    "eth1",
+                    NmIfaceType::Ethernet,
+                    state.clone()
+                )),
+                Some(InterfaceState::Down)
+            );
+            assert_eq!(
+                iface_state(&device(
+                    "br0",
+                    NmIfaceType::OvsIface,
+                    state.clone()
+                )),
+                Some(InterfaceState::Down)
+            );
+            assert_eq!(
+                iface_state(&device("br0", NmIfaceType::OvsBridge, state)),
+                Some(InterfaceState::Down)
+            );
+        }
+    }
+
+    #[test]
+    fn ovs_activation_in_progress_is_not_up() {
+        for state in [
+            NmDeviceState::Unknown,
+            NmDeviceState::Prepare,
+            NmDeviceState::Config,
+            NmDeviceState::NeedAuth,
+        ] {
+            assert_eq!(
+                iface_state(&device(
+                    "br0",
+                    NmIfaceType::OvsIface,
+                    state.clone()
+                )),
+                Some(InterfaceState::Down),
+                "{state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn ovs_ip_config_is_up() {
+        for state in [
+            NmDeviceState::IpConfig,
+            NmDeviceState::IpCheck,
+            NmDeviceState::Secondaries,
+            NmDeviceState::Activated,
+        ] {
+            assert_eq!(
+                iface_state(&device(
+                    "br0",
+                    NmIfaceType::OvsIface,
+                    state.clone()
+                )),
+                Some(InterfaceState::Up),
+                "{state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn non_ovs_ip_config_stays_up() {
+        assert_eq!(
+            iface_state(&device(
+                "eth1",
+                NmIfaceType::Ethernet,
+                NmDeviceState::IpConfig
+            )),
+            Some(InterfaceState::Up)
+        );
+        assert_eq!(
+            iface_state(&device(
+                "eth1",
+                NmIfaceType::Ethernet,
+                NmDeviceState::Activated
+            )),
+            Some(InterfaceState::Up)
+        );
+    }
+
+    #[test]
+    fn unreal_unmanaged_device_is_omitted() {
+        let mut dev =
+            device("eth1", NmIfaceType::Ethernet, NmDeviceState::Unmanaged);
+        dev.real = false;
+        assert!(nm_dev_to_nm_iface(&dev).is_none());
+        dev.real = true;
+        assert_eq!(iface_state(&dev), Some(InterfaceState::Ignore));
+    }
+
+    fn ovs_bridge_state() -> NetworkState {
+        let mut state = NetworkState::new();
+        let mut iface = OvsBridgeInterface::new();
+        iface.base.name = "extbr0".to_string();
+        state.append_interface_data(Interface::OvsBridge(Box::new(iface)));
+        state
+    }
+
+    #[test]
+    fn disconnected_ovs_device_without_ovsdb_row_is_leftover() {
+        let current = NetworkState::new();
+        for (iface_type, state) in [
+            (NmIfaceType::OvsBridge, NmDeviceState::Disconnected),
+            (NmIfaceType::OvsBridge, NmDeviceState::Failed),
+            (NmIfaceType::OvsBridge, NmDeviceState::Deactivating),
+            (NmIfaceType::OvsIface, NmDeviceState::Disconnected),
+        ] {
+            assert!(
+                is_leftover_ovs_nm_device(
+                    &device("extbr0", iface_type, state.clone()),
+                    &current
+                ),
+                "{iface_type:?} {state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn disconnected_ovs_bridge_still_in_ovsdb_is_not_leftover() {
+        assert!(!is_leftover_ovs_nm_device(
+            &device(
+                "extbr0",
+                NmIfaceType::OvsBridge,
+                NmDeviceState::Disconnected
+            ),
+            &ovs_bridge_state()
+        ));
+    }
+
+    #[test]
+    fn activating_ovs_bridge_without_ovsdb_row_is_not_leftover() {
+        for state in [
+            NmDeviceState::Prepare,
+            NmDeviceState::Config,
+            NmDeviceState::IpConfig,
+            NmDeviceState::Activated,
+        ] {
+            assert!(
+                !is_leftover_ovs_nm_device(
+                    &device("extbr0", NmIfaceType::OvsBridge, state.clone()),
+                    &NetworkState::new()
+                ),
+                "{state:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn disconnected_ethernet_is_not_an_ovs_leftover() {
+        assert!(!is_leftover_ovs_nm_device(
+            &device("eth1", NmIfaceType::Ethernet, NmDeviceState::Disconnected),
+            &NetworkState::new()
+        ));
+    }
 }
