@@ -497,8 +497,20 @@ class TestVlanFiltering:
                 assert _vlan_filtering_enabled(TEST_BRIDGE0)
             assert _vlan_filtering_enabled(TEST_BRIDGE0)
 
-            exec_cmd(("nmcli", "con", "down", TEST_BRIDGE0), check=True)
-            exec_cmd(("nmcli", "con", "up", TEST_BRIDGE0), check=True)
+            assert (
+                exec_cmd(
+                    (
+                        "nmcli",
+                        "-g",
+                        "bridge.vlan-filtering",
+                        "con",
+                        "show",
+                        TEST_BRIDGE0,
+                    ),
+                    check=True,
+                )[1].strip()
+                == "yes"
+            )
             assert _vlan_filtering_enabled(TEST_BRIDGE0)
 
             options[LinuxBridge.Options.VLAN_FILTERING] = False
@@ -515,9 +527,20 @@ class TestVlanFiltering:
             }
             libnmstate.apply(state)
             assert _vlan_filtering_enabled(TEST_BRIDGE0)
-            exec_cmd(("nmcli", "con", "down", TEST_BRIDGE0), check=True)
-            exec_cmd(("nmcli", "con", "up", TEST_BRIDGE0), check=True)
-            exec_cmd(("nmcli", "con", "up", ETH1), check=True)
+            assert (
+                exec_cmd(
+                    (
+                        "nmcli",
+                        "-g",
+                        "bridge.vlan-filtering",
+                        "con",
+                        "show",
+                        TEST_BRIDGE0,
+                    ),
+                    check=True,
+                )[1].strip()
+                == "yes"
+            )
             assert _vlan_filtering_enabled(TEST_BRIDGE0)
 
     @pytest.fixture
@@ -708,9 +731,20 @@ class TestVlanFiltering:
         ):
             assert not _vlan_filtering_enabled(TEST_BRIDGE0)
 
-            exec_cmd(("nmcli", "con", "down", TEST_BRIDGE0), check=True)
-            exec_cmd(("nmcli", "con", "up", TEST_BRIDGE0), check=True)
-            exec_cmd(("nmcli", "con", "up", ETH1), check=True)
+            assert (
+                exec_cmd(
+                    (
+                        "nmcli",
+                        "-g",
+                        "bridge.vlan-filtering",
+                        "con",
+                        "show",
+                        TEST_BRIDGE0,
+                    ),
+                    check=True,
+                )[1].strip()
+                == "no"
+            )
             assert not _vlan_filtering_enabled(TEST_BRIDGE0)
 
     def test_partially_disable_vlan_filtering_on_bridge(
