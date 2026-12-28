@@ -9,6 +9,7 @@ import libnmstate
 from libnmstate.schema import Interface
 from libnmstate.schema import InterfaceIP
 from libnmstate.schema import InterfaceIPv4
+from libnmstate.schema import InterfaceIPv6
 from libnmstate.schema import InterfaceState
 from libnmstate.schema import InterfaceType
 from libnmstate.schema import LinuxBridge
@@ -1374,6 +1375,166 @@ def test_remove_all_ovs_ports(bridge_with_ports):
         }
     )
     assertlib.assert_absent(PORT1)
+
+
+def _netdev_ovs_bridge_state(name):
+    return {
+        Interface.KEY: [
+            {
+                Interface.NAME: name,
+                Interface.TYPE: InterfaceType.OVS_BRIDGE,
+                Interface.STATE: InterfaceState.UP,
+                OVSBridge.CONFIG_SUBTREE: {
+                    OVSBridge.ALLOW_EXTRA_PORTS: True,
+                    OVSBridge.OPTIONS_SUBTREE: {
+                        OVSBridge.Options.DATAPATH: "netdev",
+                    },
+                    OVSBridge.PORT_SUBTREE: [{OVSBridge.Port.NAME: name}],
+                },
+            },
+            {
+                Interface.NAME: name,
+                Interface.TYPE: InterfaceType.OVS_INTERFACE,
+                Interface.STATE: InterfaceState.UP,
+                Interface.IPV4: {InterfaceIPv4.ENABLED: False},
+                Interface.IPV6: {InterfaceIPv6.ENABLED: False},
+            },
+        ]
+    }
+
+
+def _absent_ovs_bridge(name):
+    return {
+        Interface.KEY: [
+            {
+                Interface.NAME: name,
+                Interface.TYPE: InterfaceType.OVS_BRIDGE,
+                Interface.STATE: InterfaceState.ABSENT,
+            }
+        ]
+    }
+
+
+def _ovsdb_external_ids(table, name):
+    rc, output, _ = cmdlib.exec_cmd(
+        ["ovs-vsctl", "get", table, name, "external_ids"]
+    )
+    if rc != 0:
+        return None
+    return output
+
+
+def _bridge_exists(name):
+    return cmdlib.exec_cmd(["ovs-vsctl", "br-exists", name])[0] == 0
+
+
+def _delete_leftover_nm_profiles(name):
+    rc, output, _ = cmdlib.exec_cmd(
+        "nmcli -t -f UUID,NAME connection show".split()
+    )
+    if rc != 0:
+        return
+    for line in output.splitlines():
+        uuid, sep, profile = line.partition(":")
+        if sep and profile == name:
+            cmdlib.exec_cmd(["nmcli", "connection", "delete", uuid])
+
+
+def _cleanup_ovs_bridge(name):
+    cmdlib.exec_cmd(["ovs-vsctl", "--if-exists", "del-br", name])
+    _delete_leftover_nm_profiles(name)
+
+
+def _assert_nm_failure_not_reported_up(name):
+    rc, output, _ = cmdlib.exec_cmd(
+        "nmcli -t -f DEVICE,TYPE,STATE device status".split(), check=True
+    )
+    failed_types = []
+    for line in output.splitlines():
+        device, sep, rest = line.partition(":")
+        if not sep or device != name:
+            continue
+        dev_type, sep, state = rest.partition(":")
+        if dev_type.startswith("ovs-") and state in (
+            "failed",
+            "deactivating",
+        ):
+            failed_types.append(dev_type)
+    if not failed_types:
+        return
+    showed = statelib.show_only((name,))
+    for iface in showed.get(Interface.KEY, []):
+        if iface.get(Interface.STATE) == InterfaceState.UP and iface.get(
+            Interface.TYPE
+        ) in (InterfaceType.OVS_BRIDGE, InterfaceType.OVS_INTERFACE):
+            pytest.fail(
+                f"{name} {iface[Interface.TYPE]} is up in nmstate while "
+                f"NetworkManager reports {failed_types} as failed or "
+                f"deactivating: {output}"
+            )
+
+
+def test_nmstate_created_ovs_netdev_bridge_has_ownership_and_removes():
+    name = "ownbr0"
+    _cleanup_ovs_bridge(name)
+    try:
+        libnmstate.apply(_netdev_ovs_bridge_state(name))
+        for table in ("Bridge", "Port", "Interface"):
+            external_ids = _ovsdb_external_ids(table, name)
+            assert external_ids is not None
+            assert "NM.connection.uuid" in external_ids
+
+        libnmstate.apply(_absent_ovs_bridge(name))
+        assert not _bridge_exists(name)
+        assert _ovsdb_external_ids("Interface", name) is None
+        assert _ovsdb_external_ids("Port", name) is None
+    finally:
+        _cleanup_ovs_bridge(name)
+
+
+def test_external_ovs_bridge_apply_requires_nm_activation():
+    name = "extbr0"
+    _cleanup_ovs_bridge(name)
+    cmdlib.exec_cmd(
+        [
+            "ovs-vsctl",
+            "add-br",
+            name,
+            "--",
+            "set",
+            "Bridge",
+            name,
+            "datapath_type=netdev",
+        ],
+        check=True,
+    )
+    adopted = False
+    try:
+        try:
+            libnmstate.apply(_netdev_ovs_bridge_state(name))
+            adopted = True
+        except NmstateVerificationError as exc:
+            assert "NetworkManager" in str(exc)
+            adopted = False
+
+        if adopted:
+            for table in ("Bridge", "Port", "Interface"):
+                external_ids = _ovsdb_external_ids(table, name)
+                assert external_ids is not None
+                assert "NM.connection.uuid" in external_ids
+            libnmstate.apply(_absent_ovs_bridge(name))
+            assert not _bridge_exists(name)
+            assert _ovsdb_external_ids("Interface", name) is None
+        else:
+            assert _bridge_exists(name)
+            for table in ("Bridge", "Port", "Interface"):
+                external_ids = _ovsdb_external_ids(table, name)
+                if external_ids is None:
+                    continue
+                assert "NM.connection.uuid" not in external_ids
+            _assert_nm_failure_not_reported_up(name)
+    finally:
+        _cleanup_ovs_bridge(name)
 
 
 def test_modify_state_do_not_remove_unmanaged_ovs(eth1_up):

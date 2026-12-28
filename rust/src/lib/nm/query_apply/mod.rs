@@ -39,7 +39,7 @@ pub(crate) use self::{
     ipvlan::is_ipvlan_changed,
     lldp::{get_lldp, is_lldp_enabled},
     mptcp::is_mptcp_flags_changed,
-    ovs::delete_orphan_ovs_ports,
+    ovs::{delete_orphan_ovs_ports, verify_desired_ovs_nm_adoption},
     route::{is_route_removed, is_route_table_changed},
     user::get_description,
     veth::is_veth_peer_changed,

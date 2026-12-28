@@ -12,6 +12,7 @@ use crate::{
     nm::{
         nm_apply, nm_checkpoint_create, nm_checkpoint_destroy,
         nm_checkpoint_rollback, nm_checkpoint_timeout_extend, nm_retrieve,
+        verify_desired_ovs_nm_adoption,
     },
     ovsdb::{
         DEFAULT_OVS_DB_SOCKET_PATH, ovsdb_apply_global_conf, ovsdb_is_running,
@@ -383,6 +384,15 @@ impl NetworkState {
                             let mut new_cur_net_state = cur_net_state.clone();
                             new_cur_net_state.set_include_secrets(true);
                             new_cur_net_state.retrieve_async().await?;
+                            // Do not treat a desired up OVS bridge as
+                            // applied until NetworkManager owns it in OVSDB.
+                            // An interface may stay in ip-config once that
+                            // UUID is present. This runs before the generic
+                            // diff so a failed activation is reported directly.
+                            verify_desired_ovs_nm_adoption(
+                                &merged_state.interfaces,
+                            )
+                            .await?;
                             merged_state.verify(&new_cur_net_state)
                         },
                     )

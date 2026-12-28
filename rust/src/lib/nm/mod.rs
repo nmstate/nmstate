@@ -30,6 +30,8 @@ pub(crate) use gen_conf::nm_gen_conf;
 #[cfg(feature = "query_apply")]
 pub(crate) use query_apply::nm_apply;
 #[cfg(feature = "query_apply")]
+pub(crate) use query_apply::verify_desired_ovs_nm_adoption;
+#[cfg(feature = "query_apply")]
 pub(crate) use show::nm_retrieve;
 
 pub(crate) use self::conn_matcher::NmConnectionMatcher;

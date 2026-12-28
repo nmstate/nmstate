@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -11,7 +11,9 @@ use super::{
 use crate::{ErrorKind, NmstateError};
 
 pub(crate) const OVS_DB_NAME: &str = "Open_vSwitch";
-const NM_RESERVED_EXTERNAL_ID: &str = "NM.connection.uuid";
+// NetworkManager's ownership marker. It is not user configuration: OVSDB
+// show output omits it, and apply verification reads it separately.
+pub(crate) const NM_OVS_CONNECTION_UUID: &str = "NM.connection.uuid";
 
 pub(crate) const DEFAULT_OVS_DB_SOCKET_PATH: &str = "/run/openvswitch/db.sock";
 
@@ -179,6 +181,39 @@ impl OvsDbConnection {
         )
         .await
     }
+
+    pub(crate) async fn nm_owned_names(
+        &mut self,
+    ) -> Result<OvsNmOwnedNames, NmstateError> {
+        let bridges = self.get_ovs_bridges().await?;
+        let ports = self.get_ovs_ports().await?;
+        let interfaces = self.get_ovs_ifaces().await?;
+        Ok(OvsNmOwnedNames {
+            bridges: nm_owned_names(bridges),
+            ports: nm_owned_names(ports),
+            interfaces: nm_owned_names(interfaces),
+        })
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct OvsNmOwnedNames {
+    pub(crate) bridges: HashSet<String>,
+    pub(crate) ports: HashSet<String>,
+    pub(crate) interfaces: HashSet<String>,
+}
+
+fn nm_owned_names(entries: HashMap<String, OvsDbEntry>) -> HashSet<String> {
+    entries
+        .into_values()
+        .filter(|entry| {
+            entry
+                .nm_connection_uuid
+                .as_deref()
+                .is_some_and(|uuid| !uuid.is_empty())
+        })
+        .map(|entry| entry.name)
+        .collect()
 }
 
 #[derive(Debug, Default)]
@@ -190,6 +225,9 @@ pub(crate) struct OvsDbEntry {
     pub(crate) ports: Vec<String>,
     pub(crate) iface_type: String,
     pub(crate) options: HashMap<String, Value>,
+    // Present when NetworkManager created or claimed this OVSDB row.
+    // Kept off `external_ids` so query output does not expose it.
+    pub(crate) nm_connection_uuid: Option<String>,
 }
 
 impl TryFrom<&Value> for OvsDbEntry {
@@ -214,6 +252,7 @@ impl TryFrom<&Value> for OvsDbEntry {
                 ret.iface_type = iface_type;
             }
             if let Some(Value::Array(ids)) = v.remove("external_ids") {
+                ret.nm_connection_uuid = nm_connection_uuid_from_map(&ids);
                 ret.external_ids = parse_str_map(&ids);
             }
             if let Some(Value::Array(cfgs)) = v.remove("other_config") {
@@ -249,7 +288,7 @@ pub(crate) fn parse_str_map(v: &[Value]) -> HashMap<String, String> {
                                 Some(Value::String(v)),
                             ) = (kv.first(), kv.get(1))
                         {
-                            if k == NM_RESERVED_EXTERNAL_ID {
+                            if k == NM_OVS_CONNECTION_UUID {
                                 continue;
                             }
                             ret.insert(k.to_string(), v.to_string());
@@ -300,6 +339,30 @@ pub(crate) fn parse_uuid_array(v: &[Value]) -> Vec<String> {
     ret
 }
 
+fn nm_connection_uuid_from_map(v: &[Value]) -> Option<String> {
+    let Value::String(value_type) = v.first()? else {
+        return None;
+    };
+    if value_type != "map" {
+        return None;
+    }
+    let ids = v.get(1)?.as_array()?;
+    for kv in ids {
+        let Some(kv) = kv.as_array() else {
+            continue;
+        };
+        let (Some(Value::String(key)), Some(Value::String(uuid))) =
+            (kv.first(), kv.get(1))
+        else {
+            continue;
+        };
+        if key == NM_OVS_CONNECTION_UUID && !uuid.is_empty() {
+            return Some(uuid.clone());
+        }
+    }
+    None
+}
+
 fn check_transact_error(reply: Value) -> Result<Value, NmstateError> {
     if let Some(trans_replies) = reply.as_array() {
         for trans_reply in trans_replies {
@@ -325,4 +388,50 @@ fn check_transact_error(reply: Value) -> Result<Value, NmstateError> {
         }
     }
     Ok(reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nm_connection_uuid_is_tracked_but_hidden_from_external_ids() {
+        let value = serde_json::json!({
+            "name": "repro-br",
+            "_uuid": ["uuid", "row-1"],
+            "external_ids": ["map", [
+                [NM_OVS_CONNECTION_UUID, "11111111-1111-1111-1111-111111111111"],
+                ["foo", "bar"]
+            ]]
+        });
+        let entry = OvsDbEntry::try_from(&value).unwrap();
+        assert_eq!(
+            entry.nm_connection_uuid.as_deref(),
+            Some("11111111-1111-1111-1111-111111111111")
+        );
+        assert_eq!(
+            entry.external_ids.get("foo").map(String::as_str),
+            Some("bar")
+        );
+        assert!(!entry.external_ids.contains_key(NM_OVS_CONNECTION_UUID));
+
+        let mut owned = HashMap::new();
+        owned.insert(entry.uuid.clone(), entry);
+        let names = nm_owned_names(owned);
+        assert!(names.contains("repro-br"));
+    }
+
+    #[test]
+    fn empty_nm_connection_uuid_is_not_ownership() {
+        let value = serde_json::json!({
+            "name": "repro-br",
+            "_uuid": ["uuid", "row-1"],
+            "external_ids": ["map", [[NM_OVS_CONNECTION_UUID, ""]]]
+        });
+        let entry = OvsDbEntry::try_from(&value).unwrap();
+        assert_eq!(entry.nm_connection_uuid, None);
+        let names =
+            nm_owned_names(HashMap::from([(entry.uuid.clone(), entry)]));
+        assert!(names.is_empty());
+    }
 }
