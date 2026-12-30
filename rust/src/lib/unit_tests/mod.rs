@@ -37,6 +37,8 @@ mod ip_tunnel;
 #[cfg(test)]
 mod ipsec;
 #[cfg(test)]
+mod ipvlan;
+#[cfg(test)]
 mod lldp;
 #[cfg(test)]
 mod loopback;
