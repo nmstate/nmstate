@@ -88,6 +88,9 @@ impl NmConnection {
         if let Some(hsr) = &self.hsr {
             sections.push(("hsr", hsr.to_keyfile()?));
         }
+        if let Some(ipvlan) = &self.ipvlan {
+            sections.push(("ipvlan", ipvlan.to_keyfile()?));
+        }
         if let Some(ovs_eids) = &self.ovs_ext_ids {
             sections.push(("ovs-external-ids", ovs_eids.to_keyfile()?));
         }
